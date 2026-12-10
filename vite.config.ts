@@ -20,6 +20,7 @@ export default defineConfig(() => {
     base: './',
     define: {
       'import.meta.env.VITE_APP_VERSION': JSON.stringify(process.env.VITE_APP_VERSION || pkgVersion),
+      'import.meta.env.VITE_API_BASE': JSON.stringify(process.env.VITE_API_BASE || process.env.VITE_API_BASE_URL || ''),
     },
     plugins: [
       react(),
