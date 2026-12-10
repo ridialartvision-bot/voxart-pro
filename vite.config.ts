@@ -6,10 +6,21 @@ import { fileURLToPath } from 'url';
 import { defineConfig } from 'vite';
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
+const pkgVersion = (() => {
+  try {
+    const raw = fs.readFileSync(path.resolve(rootDir, 'package.json'), 'utf8');
+    return JSON.parse(raw).version || '1.0.1';
+  } catch {
+    return '1.0.1';
+  }
+})();
 
 export default defineConfig(() => {
   return {
     base: './',
+    define: {
+      'import.meta.env.VITE_APP_VERSION': JSON.stringify(process.env.VITE_APP_VERSION || pkgVersion),
+    },
     plugins: [
       react(),
       tailwindcss(),

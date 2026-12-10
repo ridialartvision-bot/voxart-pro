@@ -26,10 +26,21 @@ async function startServer() {
   });
 
   app.get('/api/version', (_req, res) => {
+    let pkgVer = '1.0.2';
+    try {
+      const raw = fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8');
+      pkgVer = JSON.parse(raw).version || pkgVer;
+    } catch {
+      // ignore
+    }
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     res.json({
       appName: 'VoxArt Pro',
-      version: process.env.VITE_APP_VERSION || '1.0.0',
+      version: process.env.VITE_APP_VERSION || pkgVer,
       aiConfigured: Boolean(process.env.GEMINI_API_KEY),
+      liveUpdateMode: true,
+      liveUrl: 'https://ais-pre-qxrmvhugvtqxncdkhkbanp-914199532589.europe-west2.run.app',
+      releasesUrl: 'https://github.com/ridialartvision-bot/voxart-pro/releases',
     });
   });
 
@@ -106,8 +117,21 @@ Propose des segments courts et dynamiques prêts à être incrustés à l'écran
   const isProd = process.env.NODE_ENV === 'production' && fs.existsSync(distDir);
 
   if (isProd) {
-    app.use(express.static(distDir));
+    app.use(
+      express.static(distDir, {
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.html')) {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+            res.setHeader('Pragma', 'no-cache');
+            res.setHeader('Expires', '0');
+          }
+        },
+      })
+    );
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
       res.sendFile(path.join(distDir, 'index.html'));
     });
   } else {

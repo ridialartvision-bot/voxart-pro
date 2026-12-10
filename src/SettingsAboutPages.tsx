@@ -85,22 +85,42 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [isClearingDrafts, setIsClearingDrafts] = useState(false);
   const [resetNotice, setResetNotice] = useState(false);
 
-  const installedVersion = import.meta.env.VITE_APP_VERSION || '1.0.0';
+  const installedVersion = import.meta.env.VITE_APP_VERSION || '1.0.2';
   const installedBuild = Number(import.meta.env.VITE_APP_BUILD_NUMBER || '1') || 1;
+  const hostedApiBase = (
+    import.meta.env.VITE_API_BASE_URL ||
+    'https://ais-pre-qxrmvhugvtqxncdkhkbanp-914199532589.europe-west2.run.app'
+  ).replace(/\/$/, '');
+  const isLiveHostedMode =
+    typeof window !== 'undefined' &&
+    (window.location.origin === hostedApiBase || window.location.hostname.endsWith('.run.app'));
+
   const [updateCheckStatus, setUpdateCheckStatus] = useState<
     'idle' | 'checking' | 'available' | 'upToDate' | 'offline' | 'error'
   >('idle');
   const [updateDetails, setUpdateDetails] = useState<{
     releaseName: string;
     tagName: string;
+    version: string;
     buildNumber: number;
     publishedAt: string;
     apkName: string;
     apkUrl: string;
     apkSizeMb: string | null;
     releasePageUrl: string;
+    canReloadLive?: boolean;
     errorMessage?: string;
   } | null>(null);
+
+  const compareSemver = (a: string, b: string): number => {
+    const pa = a.replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
+    const pb = b.replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
+    for (let i = 0; i < 3; i++) {
+      const diff = (pa[i] || 0) - (pb[i] || 0);
+      if (diff !== 0) return diff;
+    }
+    return 0;
+  };
 
   const handleCheckUpdates = async () => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -112,7 +132,43 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     setUpdateDetails(null);
 
     const repoReleasesUrl = 'https://github.com/ridialartvision-bot/voxart-pro/releases';
+
     try {
+      const isCapacitorLocalOnly =
+        window.location.protocol === 'capacitor:' ||
+        (window.location.hostname === 'localhost' && window.location.port === '');
+      const versionUrl = isCapacitorLocalOnly ? `${hostedApiBase}/api/version` : '/api/version';
+
+      // 1. Check live published server first
+      let liveServerInfo: { version: string; releasesUrl?: string; liveUrl?: string } | null = null;
+      try {
+        const srvRes = await fetch(`${versionUrl}?t=${Date.now()}`, { cache: 'no-store' });
+        if (srvRes.ok) {
+          liveServerInfo = await srvRes.json();
+        }
+      } catch {
+        // fallback to GitHub Releases below
+      }
+
+      if (liveServerInfo && compareSemver(String(liveServerInfo.version || installedVersion), installedVersion) > 0) {
+        const remoteVersion = String(liveServerInfo.version);
+        setUpdateDetails({
+          releaseName: `VoxArt Pro v${remoteVersion} (En direct)`,
+          tagName: `v${remoteVersion}`,
+          version: remoteVersion,
+          buildNumber: installedBuild,
+          publishedAt: '',
+          apkName: 'VoxArt-Pro.apk',
+          apkUrl: liveServerInfo.releasesUrl || repoReleasesUrl,
+          apkSizeMb: null,
+          releasePageUrl: liveServerInfo.releasesUrl || repoReleasesUrl,
+          canReloadLive: isLiveHostedMode,
+        });
+        setUpdateCheckStatus('available');
+        return;
+      }
+
+      // 2. Check GitHub Releases (for standalone APK updates if available)
       let releaseData: {
         tag_name?: string;
         name?: string;
@@ -121,75 +177,103 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         assets?: Array<{ name?: string; browser_download_url?: string; size?: number }>;
       } | null = null;
 
-      const latestRes = await fetch(
-        'https://api.github.com/repos/ridialartvision-bot/voxart-pro/releases/latest',
-        { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' }
-      );
-
-      if (latestRes.ok) {
-        releaseData = await latestRes.json();
-      } else {
-        const listRes = await fetch(
-          'https://api.github.com/repos/ridialartvision-bot/voxart-pro/releases?per_page=1',
+      try {
+        const latestRes = await fetch(
+          'https://api.github.com/repos/ridialartvision-bot/voxart-pro/releases/latest',
           { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' }
         );
-        if (listRes.ok) {
-          const list = await listRes.json();
-          if (Array.isArray(list) && list.length > 0) {
-            releaseData = list[0];
+        if (latestRes.ok) {
+          releaseData = await latestRes.json();
+        } else {
+          const listRes = await fetch(
+            'https://api.github.com/repos/ridialartvision-bot/voxart-pro/releases?per_page=1',
+            { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' }
+          );
+          if (listRes.ok) {
+            const list = await listRes.json();
+            if (Array.isArray(list) && list.length > 0) {
+              releaseData = list[0];
+            }
           }
         }
+      } catch {
+        // fallback below
       }
 
-      if (!releaseData) {
-        setUpdateCheckStatus('error');
-        setUpdateDetails({
-          releaseName: '',
-          tagName: '',
-          buildNumber: installedBuild,
-          publishedAt: '',
-          apkName: '',
-          apkUrl: '',
-          apkSizeMb: null,
-          releasePageUrl: repoReleasesUrl,
-          errorMessage: 'Aucune version publiée détectée pour le moment sur GitHub Releases.',
-        });
+      if (releaseData) {
+        const tag = releaseData.tag_name || '';
+        const apkAsset = releaseData.assets?.find(a => (a.name || '').toLowerCase().endsWith('.apk'));
+        const buildFromAsset = (apkAsset?.name || '').match(/build(\d+)/i)?.[1];
+        const buildFromName = (releaseData.name || '').match(/#\s*(\d+)/)?.[1];
+        const buildFromTag = tag.match(/^v(\d+)$/i)?.[1];
+        const remoteBuild = Number(buildFromAsset || buildFromName || buildFromTag || '0');
+        const semverMatch = (apkAsset?.name || releaseData.name || tag).match(/(\d+\.\d+\.\d+)/);
+        const remoteVersion = semverMatch ? semverMatch[1] : installedVersion;
+        const apkSizeMb =
+          apkAsset && typeof apkAsset.size === 'number'
+            ? (apkAsset.size / (1024 * 1024)).toFixed(1)
+            : null;
+
+        const info = {
+          releaseName: releaseData.name || `VoxArt Pro v${remoteVersion} (Build #${remoteBuild})`,
+          tagName: tag || `build${remoteBuild}`,
+          version: remoteVersion,
+          buildNumber: remoteBuild,
+          publishedAt: releaseData.published_at
+            ? new Date(releaseData.published_at).toLocaleDateString('fr-FR')
+            : '',
+          apkName: apkAsset?.name || 'VoxArt-Pro.apk',
+          apkUrl: apkAsset?.browser_download_url || releaseData.html_url || repoReleasesUrl,
+          apkSizeMb,
+          releasePageUrl: releaseData.html_url || repoReleasesUrl,
+          canReloadLive: isLiveHostedMode && compareSemver(remoteVersion, installedVersion) > 0,
+        };
+
+        setUpdateDetails(info);
+        const isNewer = isLiveHostedMode
+          ? compareSemver(remoteVersion, installedVersion) > 0
+          : remoteBuild > installedBuild || compareSemver(remoteVersion, installedVersion) > 0;
+        setUpdateCheckStatus(isNewer ? 'available' : 'upToDate');
         return;
       }
 
-      const tag = releaseData.tag_name || '';
-      const apkAsset = releaseData.assets?.find(a => (a.name || '').toLowerCase().endsWith('.apk'));
-      const buildMatch = (tag + ' ' + (apkAsset?.name || '')).match(/(?:v|build)(\d+)/i);
-      const remoteBuild = buildMatch ? Number(buildMatch[1]) : 0;
-      const apkSizeMb =
-        apkAsset && typeof apkAsset.size === 'number'
-          ? (apkAsset.size / (1024 * 1024)).toFixed(1)
-          : null;
-
-      const info = {
-        releaseName: releaseData.name || `VoxArt Pro ${tag}`,
-        tagName: tag || `build${remoteBuild}`,
-        buildNumber: remoteBuild,
-        publishedAt: releaseData.published_at
-          ? new Date(releaseData.published_at).toLocaleDateString('fr-FR')
-          : '',
-        apkName: apkAsset?.name || 'VoxArt-Pro.apk',
-        apkUrl: apkAsset?.browser_download_url || releaseData.html_url || repoReleasesUrl,
-        apkSizeMb,
-        releasePageUrl: releaseData.html_url || repoReleasesUrl,
-      };
-
-      setUpdateDetails(info);
-      if (remoteBuild > installedBuild) {
-        setUpdateCheckStatus('available');
-      } else {
+      if (liveServerInfo) {
+        const remoteVersion = String(liveServerInfo.version || installedVersion);
+        setUpdateDetails({
+          releaseName: `VoxArt Pro v${remoteVersion}`,
+          tagName: `v${remoteVersion}`,
+          version: remoteVersion,
+          buildNumber: installedBuild,
+          publishedAt: '',
+          apkName: 'VoxArt-Pro.apk',
+          apkUrl: liveServerInfo.releasesUrl || repoReleasesUrl,
+          apkSizeMb: null,
+          releasePageUrl: liveServerInfo.releasesUrl || repoReleasesUrl,
+          canReloadLive: isLiveHostedMode,
+        });
         setUpdateCheckStatus('upToDate');
+        return;
       }
+
+      setUpdateCheckStatus('error');
+      setUpdateDetails({
+        releaseName: '',
+        tagName: '',
+        version: installedVersion,
+        buildNumber: installedBuild,
+        publishedAt: '',
+        apkName: '',
+        apkUrl: '',
+        apkSizeMb: null,
+        releasePageUrl: repoReleasesUrl,
+        errorMessage: 'Aucune mise à jour détectée pour le moment.',
+      });
     } catch {
       setUpdateCheckStatus('error');
       setUpdateDetails({
         releaseName: '',
         tagName: '',
+        version: installedVersion,
         buildNumber: installedBuild,
         publishedAt: '',
         apkName: '',
@@ -542,28 +626,35 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           <div className="border-b border-white/10 pb-2">
             <h2 className="text-sm font-bold text-[#D4AF37]">05. Mises à jour &amp; Version</h2>
             <p className="text-xs text-slate-400 mt-0.5 tabular-nums">
-              Version installée : v{installedVersion} · Build #{installedBuild}
+              Version active : v{installedVersion}
+              {!isLiveHostedMode ? ` · Build #${installedBuild}` : ' · Mode mise à jour en direct (Lien publié)'}
             </p>
           </div>
 
           <div className="rounded-2xl bg-[#14111C] border border-white/10 p-4 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="space-y-1 min-w-0">
-                <p className="text-sm font-semibold text-white">Rechercher une mise à jour</p>
+                <p className="text-sm font-semibold text-white">
+                  {isLiveHostedMode ? 'Synchronisation en direct active' : 'Rechercher une mise à jour'}
+                </p>
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  Vérifie en ligne si une version plus récente de VoxArt Pro est disponible et permet de la télécharger directement.
+                  {isLiveHostedMode
+                    ? 'Chaque publication sur le lien AI Studio est appliquée automatiquement à l’ouverture. Vous pouvez aussi vérifier et actualiser manuellement ci-dessous.'
+                    : 'Vérifie en ligne si une version plus récente de VoxArt Pro est disponible.'}
                 </p>
               </div>
 
-              <button
-                type="button"
-                onClick={handleCheckUpdates}
-                disabled={updateCheckStatus === 'checking'}
-                className="min-h-[44px] px-4 py-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#C86D51] text-[#0B0A0F] font-bold text-xs flex items-center justify-center space-x-2 hover:brightness-110 transition whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
-              >
-                <RefreshCw className={`w-4 h-4 ${updateCheckStatus === 'checking' ? 'animate-spin' : ''}`} />
-                <span>{updateCheckStatus === 'checking' ? 'Recherche...' : 'Rechercher une mise à jour'}</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleCheckUpdates}
+                  disabled={updateCheckStatus === 'checking'}
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#C86D51] text-[#0B0A0F] font-bold text-xs flex items-center justify-center space-x-2 hover:brightness-110 transition whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-4 h-4 ${updateCheckStatus === 'checking' ? 'animate-spin' : ''}`} />
+                  <span>{updateCheckStatus === 'checking' ? 'Recherche...' : 'Rechercher une mise à jour'}</span>
+                </button>
+              </div>
             </div>
 
             {updateCheckStatus === 'available' && updateDetails && (
@@ -574,21 +665,32 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                       Nouvelle version disponible : {updateDetails.releaseName}
                     </p>
                     <p className="text-[11px] text-slate-300 mt-0.5">
-                      {updateDetails.publishedAt ? `Publiée le ${updateDetails.publishedAt}` : 'Dernière version'}
+                      {updateDetails.publishedAt ? `Publiée le ${updateDetails.publishedAt}` : 'Dernière version publiée'}
                       {updateDetails.apkSizeMb ? ` · ${updateDetails.apkSizeMb} Mo` : ''}
                     </p>
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <a
-                    href={updateDetails.apkUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="min-h-[40px] px-4 py-2 rounded-xl bg-[#D4AF37] text-[#0B0A0F] font-extrabold text-xs inline-flex items-center space-x-2 hover:brightness-110 transition"
-                  >
-                    <Download className="w-4 h-4" />
-                    <span>Télécharger la mise à jour (.apk)</span>
-                  </a>
+                  {isLiveHostedMode || updateDetails.canReloadLive ? (
+                    <button
+                      type="button"
+                      onClick={() => window.location.reload()}
+                      className="min-h-[40px] px-4 py-2 rounded-xl bg-[#D4AF37] text-[#0B0A0F] font-extrabold text-xs inline-flex items-center space-x-2 hover:brightness-110 transition cursor-pointer"
+                    >
+                      <RefreshCw className="w-4 h-4" />
+                      <span>Actualiser l&apos;application maintenant</span>
+                    </button>
+                  ) : (
+                    <a
+                      href={updateDetails.apkUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[40px] px-4 py-2 rounded-xl bg-[#D4AF37] text-[#0B0A0F] font-extrabold text-xs inline-flex items-center space-x-2 hover:brightness-110 transition"
+                    >
+                      <Download className="w-4 h-4" />
+                      <span>Télécharger la mise à jour (.apk)</span>
+                    </a>
+                  )}
                   <a
                     href={updateDetails.releasePageUrl}
                     target="_blank"
@@ -596,7 +698,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                     className="min-h-[40px] px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-slate-200 hover:text-white text-xs font-semibold inline-flex items-center space-x-1.5 transition"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
-                    <span>Voir les notes</span>
+                    <span>GitHub Releases</span>
                   </a>
                 </div>
               </div>
