@@ -4,7 +4,13 @@
 	"webDir": "dist",
 	"backgroundColor": "#0B0A0F",
 	"server": {
-		"androidScheme": "https"
+		"url": "https://ais-pre-qxrmvhugvtqxncdkhkbanp-914199532589.europe-west2.run.app",
+		"cleartext": true,
+		"androidScheme": "https",
+		"allowNavigation": [
+			"ais-pre-qxrmvhugvtqxncdkhkbanp-914199532589.europe-west2.run.app",
+			"*.europe-west2.run.app"
+		]
 	},
 	"android": {
 		"allowMixedContent": true,
