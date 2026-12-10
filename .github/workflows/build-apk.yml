@@ -30,12 +30,15 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
+      - name: Configurer le SDK Android
+        uses: android-actions/setup-android@v3
+
       - name: Installer les dépendances npm
         run: |
           if [ -f package-lock.json ]; then
-            npm ci
+            npm ci --legacy-peer-deps
           else
-            npm install
+            npm install --legacy-peer-deps
           fi
 
       - name: Vérifier TypeScript et compiler l'application Web
@@ -53,7 +56,7 @@ jobs:
           export APP_VERSION_NAME=$(node -p "require('./package.json').version")
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug --no-daemon --stacktrace
 
       - name: Préparer le fichier APK nommé
         run: |
@@ -68,6 +71,8 @@ jobs:
           retention-days: 30
 
       - name: Publier l'APK directement dans GitHub Releases
+        id: release
+        continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ github.run_number }}
