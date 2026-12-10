@@ -1,0 +1,13 @@
+{
+  "appId": "com.ridialartvision.voxartpro",
+  "appName": "VoxArt Pro",
+  "webDir": "dist",
+  "backgroundColor": "#0B0A0F",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": true,
+    "backgroundColor": "#0B0A0F"
+  }
+}

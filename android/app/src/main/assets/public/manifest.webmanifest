@@ -1,0 +1,23 @@
+{
+  "name": "VoxArt Pro - Studio RidiaLArt-Vision",
+  "short_name": "VoxArt Pro",
+  "description": "Studio de montage vidéo multipistes et voix off par Mamadou Baytir Ndiaye (Studio RidiaLArt-Vision).",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0B0A0F",
+  "theme_color": "#0B0A0F",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "name": "VoxArt Pro - Studio RidialArt-Vision",
+  "description": "Professional video and voice-over editing suite with waveform audio tracks, canvas rendering, AI voice synthesis, and real MediaRecorder canvas capture export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

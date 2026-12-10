@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">VoxArt Pro</string>
+    <string name="title_activity_main">VoxArt Pro</string>
+    <string name="package_name">com.ridialartvision.voxartpro</string>
+    <string name="custom_url_scheme">com.ridialartvision.voxartpro</string>
+</resources>

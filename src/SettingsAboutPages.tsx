@@ -1,0 +1,637 @@
+import React, { useState } from 'react';
+import {
+  ArrowLeft,
+  ChevronRight,
+  Info,
+  RotateCcw,
+  Save,
+  SlidersHorizontal,
+  Trash2,
+  Film,
+  Sparkles,
+} from 'lucide-react';
+import { VideoTransitionType } from './storage';
+
+export type AspectRatioSetting = '9:16' | '16:9' | '1:1' | '4:5';
+export type ExportQualitySetting = 'standard' | 'haute' | 'studio';
+
+export interface AppSettings {
+  defaultAspectRatio: AspectRatioSetting;
+  defaultTextDuration: number;
+  defaultImageDuration: number;
+  defaultTransition: VideoTransitionType;
+  defaultTransitionDuration: number;
+  defaultAudioVolume: number;
+  exportFps: 24 | 30 | 60;
+  exportQuality: ExportQualitySetting;
+}
+
+export const APP_SETTINGS_KEY = 'voxart_app_settings';
+
+export const DEFAULT_APP_SETTINGS: AppSettings = {
+  defaultAspectRatio: '9:16',
+  defaultTextDuration: 1.5,
+  defaultImageDuration: 3,
+  defaultTransition: 'fade',
+  defaultTransitionDuration: 0.6,
+  defaultAudioVolume: 0.9,
+  exportFps: 30,
+  exportQuality: 'haute',
+};
+
+const TRANSITION_LABELS: { id: VideoTransitionType; label: string }[] = [
+  { id: 'none', label: 'Aucune' },
+  { id: 'fade', label: 'Fondu croisé' },
+  { id: 'blackFade', label: 'Fondu noir' },
+  { id: 'slideLeft', label: 'Gliss. ←' },
+  { id: 'slideRight', label: 'Gliss. →' },
+  { id: 'slideUp', label: 'Gliss. ↑' },
+  { id: 'zoomIn', label: 'Zoom ciné' },
+  { id: 'wipeLeft', label: 'Balayage' },
+  { id: 'flash', label: 'Flash' },
+];
+
+interface SettingsPageProps {
+  settings: AppSettings;
+  autoSaveEnabled: boolean;
+  draftsCount: number;
+  savedVideosCount: number;
+  onToggleAutoSave: () => void;
+  onUpdateSettings: (patch: Partial<AppSettings>) => void;
+  onResetSettings: () => void;
+  onClearAllDrafts: () => Promise<void>;
+  onBackHome: () => void;
+  onOpenAbout: () => void;
+}
+
+export const SettingsPage: React.FC<SettingsPageProps> = ({
+  settings,
+  autoSaveEnabled,
+  draftsCount,
+  savedVideosCount,
+  onToggleAutoSave,
+  onUpdateSettings,
+  onResetSettings,
+  onClearAllDrafts,
+  onBackHome,
+  onOpenAbout,
+}) => {
+  const [confirmClearDrafts, setConfirmClearDrafts] = useState(false);
+  const [isClearingDrafts, setIsClearingDrafts] = useState(false);
+  const [resetNotice, setResetNotice] = useState(false);
+
+  const handleConfirmClear = async () => {
+    setIsClearingDrafts(true);
+    try {
+      await onClearAllDrafts();
+      setConfirmClearDrafts(false);
+    } finally {
+      setIsClearingDrafts(false);
+    }
+  };
+
+  const handleReset = () => {
+    onResetSettings();
+    setResetNotice(true);
+    window.setTimeout(() => setResetNotice(false), 2000);
+  };
+
+  return (
+    <div className="h-screen w-screen bg-[#0B0A0F] text-white flex flex-col overflow-y-auto no-scrollbar select-none font-['Montserrat',sans-serif]">
+      {/* Top Bar */}
+      <header className="sticky top-0 z-30 h-14 px-4 sm:px-6 border-b border-white/10 bg-[#121018]/95 backdrop-blur-md flex items-center justify-between gap-4 flex-shrink-0">
+        <button
+          onClick={onBackHome}
+          className="min-h-[44px] px-3 py-2 rounded-xl hover:bg-white/10 text-slate-200 hover:text-white transition flex items-center space-x-2 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>Accueil</span>
+        </button>
+
+        <h1 className="text-sm sm:text-base font-bold tracking-wide text-white truncate">
+          Réglages
+        </h1>
+
+        <button
+          onClick={onOpenAbout}
+          className="min-h-[44px] px-3.5 py-2 rounded-xl bg-white/5 border border-white/10 hover:border-[#D4AF37]/60 text-[#D4AF37] text-xs font-semibold flex items-center space-x-1.5 transition whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <Info className="w-4 h-4" />
+          <span>À propos</span>
+        </button>
+      </header>
+
+      <main className="max-w-3xl w-full mx-auto px-4 sm:px-6 py-6 space-y-8 pb-12">
+        {/* 1. Sauvegarde & Reprise */}
+        <section className="space-y-4">
+          <div className="border-b border-white/10 pb-2">
+            <h2 className="text-sm font-bold text-[#D4AF37]">01. Sauvegarde et continuité</h2>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Protégez votre montage en cours lors des fermetures imprévues.
+            </p>
+          </div>
+
+          <div className="rounded-2xl bg-[#14111C] border border-white/10 p-4 flex items-center justify-between gap-4">
+            <div className="space-y-1 min-w-0">
+              <div className="flex items-center space-x-2">
+                <Save className="w-4 h-4 text-[#D4AF37] flex-shrink-0" />
+                <span className="text-sm font-semibold text-white">
+                  Enregistrement automatique continu
+                </span>
+              </div>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                Sauvegarde instantanément vos pistes en arrière-plan et reprend directement le montage à la réouverture sans confirmation.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={onToggleAutoSave}
+              role="switch"
+              aria-checked={autoSaveEnabled}
+              className={`min-h-[44px] px-4 py-2 rounded-xl border text-xs font-bold transition whitespace-nowrap shrink-0 cursor-pointer ${
+                autoSaveEnabled
+                  ? 'bg-[#D4AF37] text-[#0B0A0F] border-[#D4AF37]'
+                  : 'bg-white/5 text-slate-300 border-white/15 hover:bg-white/10'
+              }`}
+            >
+              {autoSaveEnabled ? 'Activé (ON)' : 'Désactivé (OFF)'}
+            </button>
+          </div>
+        </section>
+
+        {/* 2. Montage & Valeurs par défaut */}
+        <section className="space-y-4">
+          <div className="border-b border-white/10 pb-2">
+            <h2 className="text-sm font-bold text-[#D4AF37]">02. Montage et durée par défaut</h2>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Paramètres appliqués automatiquement lors de l&apos;ajout de nouveaux éléments.
+            </p>
+          </div>
+
+          <div className="rounded-2xl bg-[#14111C] border border-white/10 divide-y divide-white/10">
+            {/* Format de toile par défaut */}
+            <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-semibold text-white">Format de toile par défaut</p>
+                <p className="text-xs text-slate-400">Ratio d&apos;image appliqué aux nouveaux projets.</p>
+              </div>
+              <div className="flex items-center space-x-1.5">
+                {(['9:16', '16:9', '1:1', '4:5'] as AspectRatioSetting[]).map(ratio => (
+                  <button
+                    key={ratio}
+                    onClick={() => onUpdateSettings({ defaultAspectRatio: ratio })}
+                    className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-bold transition whitespace-nowrap shrink-0 cursor-pointer ${
+                      settings.defaultAspectRatio === ratio
+                        ? 'bg-[#D4AF37] text-[#0B0A0F]'
+                        : 'bg-white/5 text-slate-300 hover:bg-white/10'
+                    }`}
+                  >
+                    {ratio}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Durée par défaut des textes */}
+            <div className="p-4 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-sm font-semibold text-white">Durée par défaut des textes</p>
+                  <p className="text-xs text-slate-400">Durée initiale d&apos;une légende insérée sur la piste.</p>
+                </div>
+                <span className="text-xs font-mono font-bold text-[#D4AF37] tabular-nums">
+                  {settings.defaultTextDuration.toFixed(1)} s
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.5}
+                max={5}
+                step={0.5}
+                value={settings.defaultTextDuration}
+                onChange={e => onUpdateSettings({ defaultTextDuration: parseFloat(e.target.value) })}
+                className="w-full accent-[#D4AF37] h-1.5 bg-white/10 rounded-lg cursor-pointer"
+              />
+            </div>
+
+            {/* Durée par défaut des images */}
+            <div className="p-4 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-sm font-semibold text-white">Durée par défaut des photos</p>
+                  <p className="text-xs text-slate-400">Temps d&apos;affichage initial d&apos;une image ajoutée.</p>
+                </div>
+                <span className="text-xs font-mono font-bold text-[#D4AF37] tabular-nums">
+                  {settings.defaultImageDuration.toFixed(1)} s
+                </span>
+              </div>
+              <input
+                type="range"
+                min={1}
+                max={10}
+                step={0.5}
+                value={settings.defaultImageDuration}
+                onChange={e => onUpdateSettings({ defaultImageDuration: parseFloat(e.target.value) })}
+                className="w-full accent-[#D4AF37] h-1.5 bg-white/10 rounded-lg cursor-pointer"
+              />
+            </div>
+
+            {/* Transition par défaut */}
+            <div className="p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-sm font-semibold text-white">Transition par défaut entre clips</p>
+                  <p className="text-xs text-slate-400">Appliquée automatiquement entre chaque vidéo ou photo ajoutée.</p>
+                </div>
+              </div>
+
+              <div className="flex items-center flex-wrap gap-1.5">
+                {TRANSITION_LABELS.map(tr => (
+                  <button
+                    key={tr.id}
+                    onClick={() => onUpdateSettings({ defaultTransition: tr.id })}
+                    className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold transition whitespace-nowrap shrink-0 cursor-pointer ${
+                      settings.defaultTransition === tr.id
+                        ? 'bg-[#D4AF37] text-[#0B0A0F] font-bold'
+                        : 'bg-white/5 text-slate-300 hover:bg-white/10'
+                    }`}
+                  >
+                    {tr.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center justify-between pt-1">
+                <span className="text-xs text-slate-300">Durée de transition par défaut</span>
+                <div className="flex items-center space-x-1.5">
+                  {[0.3, 0.6, 0.9, 1.2].map(d => (
+                    <button
+                      key={d}
+                      onClick={() => onUpdateSettings({ defaultTransitionDuration: d })}
+                      className={`min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-mono font-bold transition whitespace-nowrap shrink-0 cursor-pointer ${
+                        settings.defaultTransitionDuration === d
+                          ? 'bg-[#C86D51] text-white'
+                          : 'bg-white/5 text-slate-300 hover:bg-white/10'
+                      }`}
+                    >
+                      {d}s
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 3. Audio & Exportation */}
+        <section className="space-y-4">
+          <div className="border-b border-white/10 pb-2">
+            <h2 className="text-sm font-bold text-[#D4AF37]">03. Audio et exportation vidéo</h2>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Contrôlez le niveau sonore initial et la précision du rendu final.
+            </p>
+          </div>
+
+          <div className="rounded-2xl bg-[#14111C] border border-white/10 divide-y divide-white/10">
+            {/* Volume par défaut */}
+            <div className="p-4 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-sm font-semibold text-white">Volume audio initial</p>
+                  <p className="text-xs text-slate-400">Volume par défaut des musiques et sons ajoutés.</p>
+                </div>
+                <span className="text-xs font-mono font-bold text-[#D4AF37] tabular-nums">
+                  {Math.round(settings.defaultAudioVolume * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.2}
+                max={1}
+                step={0.05}
+                value={settings.defaultAudioVolume}
+                onChange={e => onUpdateSettings({ defaultAudioVolume: parseFloat(e.target.value) })}
+                className="w-full accent-[#D4AF37] h-1.5 bg-white/10 rounded-lg cursor-pointer"
+              />
+            </div>
+
+            {/* Fluidité FPS */}
+            <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-semibold text-white">Fluidité d&apos;exportation</p>
+                <p className="text-xs text-slate-400">Nombre d&apos;images par seconde capturées lors de l&apos;export.</p>
+              </div>
+              <div className="flex items-center space-x-1.5">
+                {([24, 30, 60] as const).map(fps => (
+                  <button
+                    key={fps}
+                    onClick={() => onUpdateSettings({ exportFps: fps })}
+                    className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-bold transition whitespace-nowrap shrink-0 cursor-pointer tabular-nums ${
+                      settings.exportFps === fps
+                        ? 'bg-[#D4AF37] text-[#0B0A0F]'
+                        : 'bg-white/5 text-slate-300 hover:bg-white/10'
+                    }`}
+                  >
+                    {fps} ips
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Qualité d'encodage */}
+            <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-semibold text-white">Qualité d&apos;encodage WebM</p>
+                <p className="text-xs text-slate-400">Débit vidéo utilisé lors de la génération du fichier final.</p>
+              </div>
+              <div className="flex items-center space-x-1.5">
+                {([
+                  { id: 'standard', label: 'Standard' },
+                  { id: 'haute', label: 'Haute' },
+                  { id: 'studio', label: 'Studio' },
+                ] as { id: ExportQualitySetting; label: string }[]).map(q => (
+                  <button
+                    key={q.id}
+                    onClick={() => onUpdateSettings({ exportQuality: q.id })}
+                    className={`min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-bold transition whitespace-nowrap shrink-0 cursor-pointer ${
+                      settings.exportQuality === q.id
+                        ? 'bg-[#D4AF37] text-[#0B0A0F]'
+                        : 'bg-white/5 text-slate-300 hover:bg-white/10'
+                    }`}
+                  >
+                    {q.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 4. Stockage local & Maintenance */}
+        <section className="space-y-4">
+          <div className="border-b border-white/10 pb-2">
+            <h2 className="text-sm font-bold text-[#D4AF37]">04. Stockage local et maintenance</h2>
+            <p className="text-xs text-slate-400 mt-0.5 tabular-nums">
+              {draftsCount} brouillon{draftsCount > 1 ? 's' : ''} en mémoire · {savedVideosCount} vidéo{savedVideosCount > 1 ? 's' : ''} enregistrée{savedVideosCount > 1 ? 's' : ''}
+            </p>
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+            <button
+              onClick={handleReset}
+              className="min-h-[44px] px-4 py-2.5 rounded-xl bg-white/5 border border-white/10 hover:bg-white/10 text-xs font-semibold text-slate-200 flex items-center justify-center space-x-2 transition whitespace-nowrap cursor-pointer"
+            >
+              <RotateCcw className="w-4 h-4 text-[#D4AF37]" />
+              <span>{resetNotice ? 'Réglages réinitialisés' : 'Réinitialiser les réglages'}</span>
+            </button>
+
+            {draftsCount > 0 && !confirmClearDrafts && (
+              <button
+                onClick={() => setConfirmClearDrafts(true)}
+                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-red-500/10 border border-red-500/30 hover:bg-red-500/20 text-xs font-semibold text-red-300 flex items-center justify-center space-x-2 transition whitespace-nowrap cursor-pointer"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>Effacer tous les brouillons</span>
+              </button>
+            )}
+
+            {confirmClearDrafts && (
+              <div className="flex items-center space-x-2">
+                <button
+                  onClick={handleConfirmClear}
+                  disabled={isClearingDrafts}
+                  className="min-h-[44px] px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-xs font-bold text-white transition whitespace-nowrap cursor-pointer disabled:opacity-50"
+                >
+                  {isClearingDrafts ? 'Suppression...' : 'Confirmer la suppression'}
+                </button>
+                <button
+                  onClick={() => setConfirmClearDrafts(false)}
+                  className="min-h-[44px] px-3 py-2.5 rounded-xl bg-white/5 text-xs font-semibold text-slate-300 hover:bg-white/10 transition whitespace-nowrap cursor-pointer"
+                >
+                  Annuler
+                </button>
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* 5. Bouton À propos */}
+        <section className="pt-2">
+          <button
+            onClick={onOpenAbout}
+            className="w-full min-h-[64px] p-4 rounded-2xl bg-[#16131F] border border-[#D4AF37]/40 hover:border-[#D4AF37] hover:bg-[#1C1829] transition flex items-center justify-between gap-4 text-left cursor-pointer"
+          >
+            <div className="flex items-center space-x-3.5 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 flex items-center justify-center flex-shrink-0">
+                <Info className="w-5 h-5 text-[#D4AF37]" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-white truncate">
+                  À propos de l&apos;application &amp; du Studio RidiaLArt-Vision
+                </p>
+                <p className="text-xs text-slate-400 truncate mt-0.5">
+                  Mamadou Baytir Ndiaye (The RidiaLArt), démarche &amp; afrofuturisme endogène
+                </p>
+              </div>
+            </div>
+            <ChevronRight className="w-5 h-5 text-[#D4AF37] flex-shrink-0" />
+          </button>
+        </section>
+      </main>
+    </div>
+  );
+};
+
+interface AboutPageProps {
+  onBackSettings: () => void;
+  onBackHome: () => void;
+}
+
+export const AboutPage: React.FC<AboutPageProps> = ({ onBackSettings, onBackHome }) => {
+  const [logoError, setLogoError] = useState(false);
+
+  return (
+    <div className="h-screen w-screen bg-[#0B0A0F] text-white flex flex-col overflow-y-auto no-scrollbar select-none font-['Montserrat',sans-serif]">
+      {/* Top Bar */}
+      <header className="sticky top-0 z-30 h-14 px-4 sm:px-6 border-b border-white/10 bg-[#121018]/95 backdrop-blur-md flex items-center justify-between gap-4 flex-shrink-0">
+        <button
+          onClick={onBackSettings}
+          className="min-h-[44px] px-3 py-2 rounded-xl hover:bg-white/10 text-slate-200 hover:text-white transition flex items-center space-x-2 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>Réglages</span>
+        </button>
+
+        <h1 className="text-sm sm:text-base font-bold tracking-wide text-white truncate">
+          À propos
+        </h1>
+
+        <button
+          onClick={onBackHome}
+          className="min-h-[44px] px-3.5 py-2 rounded-xl hover:bg-white/10 text-[#D4AF37] text-xs font-semibold transition whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          Accueil
+        </button>
+      </header>
+
+      <main className="max-w-3xl w-full mx-auto px-5 sm:px-8 py-8 space-y-12 pb-16">
+        {/* Identité éditoriale */}
+        <section className="flex flex-col sm:flex-row sm:items-center gap-6 border-b border-white/10 pb-8">
+          <div className="w-20 h-20 rounded-2xl bg-[#16131F] border border-[#D4AF37]/50 p-1.5 flex items-center justify-center flex-shrink-0 shadow-lg shadow-[#D4AF37]/10">
+            {!logoError ? (
+              <img
+                src="./assets/aistudio/image_16e1c57__1__b760be5b.jpg"
+                alt="Logo Studio RidiaLArt-Vision"
+                referrerPolicy="no-referrer"
+                onError={() => setLogoError(true)}
+                className="w-full h-full object-cover rounded-xl"
+              />
+            ) : (
+              <Film className="w-8 h-8 text-[#D4AF37]" />
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <h2 className="font-['Cinzel',serif] text-2xl sm:text-3xl font-bold tracking-wide text-white text-balance">
+              VoxArt Pro
+            </h2>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-400">
+              <span className="text-[#D4AF37] font-semibold">Mamadou Baytir Ndiaye (The RidiaLArt)</span>
+              <span aria-hidden="true">·</span>
+              <span>Studio RidiaLArt-Vision</span>
+              <span aria-hidden="true">·</span>
+              <span>L&apos;écho visuel du patrimoine</span>
+            </div>
+          </div>
+        </section>
+
+        {/* 01. Genèse & Vision de l'Application VoxArt Pro */}
+        <section className="space-y-4">
+          <h3 className="font-['Cinzel',serif] text-lg sm:text-xl font-bold text-[#D4AF37]">
+            01. Genèse &amp; Vision de VoxArt Pro
+          </h3>
+          <div className="space-y-4 text-sm sm:text-[15px] text-slate-200 leading-relaxed">
+            <p>
+              <strong>VoxArt Pro</strong> s&apos;inscrit dans la continuité de <strong>VoxArt</strong>, une application initialement centrée sur les voix off. Elle prolonge cette base en accompagnant l&apos;évolution de la création vers le montage vidéo multipistes et l&apos;expression vocale au service d&apos;une narration incarnée.
+            </p>
+            <p>
+              Conçue dans l&apos;écosystème de <strong>Mamadou Baytir Ndiaye</strong> et du <strong>Studio RidiaLArt-Vision</strong>, l&apos;application répond au besoin de relier la voix, le rythme, l&apos;image et la création numérique dans un cadre cohérent avec sa démarche artistique : table de montage multipistes, mixage audio et voix off multi-niveaux, incrustations PIP, détourage, titrage animé et exportation locale temps réel.
+            </p>
+            <p className="text-slate-300">
+              Sa vision pour les créateurs qui utilisent VoxArt Pro est de leur offrir un outil inscrit dans une dynamique de souveraineté créative et numérique, où la voix et le montage deviennent des leviers d&apos;expression authentiques au service de leur identité et de leur propos.
+            </p>
+          </div>
+        </section>
+
+        {/* 02. Identité & Biographie de l'Artiste */}
+        <section className="space-y-4 border-t border-white/10 pt-10">
+          <h3 className="font-['Cinzel',serif] text-lg sm:text-xl font-bold text-[#D4AF37]">
+            02. Identité &amp; Parcours — Mamadou Baytir Ndiaye (The RidiaLArt)
+          </h3>
+          <div className="space-y-4 text-sm sm:text-[15px] text-slate-200 leading-relaxed">
+            <p>
+              <strong>Mamadou Baytir Ndiaye</strong>, également connu sous le nom d&apos;artiste <strong>The RidiaLArt</strong>, est un artiste visuel et créateur numérique sénégalais. Major de promotion 2026, il a obtenu le Diplôme National des Beaux-Arts (DNBA) au Département Arts Visuels de l&apos;ENAMC (Option Expression) avec la mention Très-Bien, à l&apos;issue d&apos;un mémoire de recherche-création consacré à la valorisation de la culture sénégalaise — particulièrement la musique traditionnelle portée par les musiciens sur scène — à travers l&apos;exploration de la synesthésie plastique et de la polyrythmie plastique.
+            </p>
+            <p>
+              Sa pratique unit les arts plastiques (observation, dessin académique et figuratif, peinture, abstraction) et la création numérique (motion design, art numérique, code, intelligence artificielle et univers sonores liés au reggae dub roots fusion et au Dub Fusion). Il anime au Sénégal le <strong>Studio / Atelier RidiaLArt-Vision</strong>, espace de création, de recherche et de transmission.
+            </p>
+            <p className="text-slate-300">
+              Parmi ses travaux et moments marquants figurent son mémoire et son exposition de fin d&apos;études autour de la traduction visuelle des instruments traditionnels (<strong>Kora, Sabar, Riti, Tama, Flûtes</strong>) et de la figure de <strong>Doudou N&apos;Diaye Rose</strong>, ainsi que des projets tels que <em>« L&apos;Empreinte Endogène »</em> et l&apos;application <strong>VoxArt</strong> puis sa continuité <strong>VoxArt Pro</strong>.
+            </p>
+          </div>
+        </section>
+
+        {/* 03. Démarche Artistique & Travail */}
+        <section className="space-y-4 border-t border-white/10 pt-10">
+          <h3 className="font-['Cinzel',serif] text-lg sm:text-xl font-bold text-[#D4AF37]">
+            03. Démarche Artistique — Synesthésie &amp; Polyrythmie Plastiques
+          </h3>
+          <div className="space-y-4 text-sm sm:text-[15px] text-slate-200 leading-relaxed">
+            <p>
+              La démarche de Mamadou Baytir Ndiaye s&apos;articule autour de deux notions fondatrices : la <strong>synesthésie plastique</strong> et la <strong>polyrythmie plastique</strong>. La synesthésie plastique traduit les perceptions auditives — vibrations, timbres et sonorités des instruments traditionnels — en formes, matières, textures et couleurs, tandis que la polyrythmie plastique transpose les cadences et rythmes superposés dans l&apos;organisation spatiale et visuelle de l&apos;œuvre.
+            </p>
+            <p>
+              Son travail s&apos;appuie sur l&apos;observation du réel et du patrimoine vivant, passe par la maîtrise des fondamentaux académiques (esquisse, dessin au trait, ombres et lumières, figuration) avant d&apos;opérer une déconstruction vers l&apos;abstraction. Il fait dialoguer la matière organique, le son, la voix, le rythme et les outils numériques pour donner une forme sensible à l&apos;onde, à la mémoire et à la présence scénique.
+            </p>
+            <p className="text-slate-300">
+              Sa signature esthétique réside dans l&apos;articulation entre l&apos;ancrage patrimonial sénégalais et les langages numériques contemporains. Plutôt que de dissocier la tradition et l&apos;outil technique, son approche bâtit une écriture visuelle et sonore où le geste, le rythme et le code s&apos;éclairent mutuellement.
+            </p>
+          </div>
+        </section>
+
+        {/* 04. Le concept du Studio RidiaLArt-Vision : Afrofuturisme Endogène */}
+        <section className="space-y-5 border-t border-white/10 pt-10">
+          <h3 className="font-['Cinzel',serif] text-lg sm:text-xl font-bold text-[#D4AF37]">
+            04. Studio RidiaLArt-Vision &amp; L&apos;Afrofuturisme Endogène
+          </h3>
+          <div className="space-y-4 text-sm sm:text-[15px] text-slate-200 leading-relaxed">
+            <p>
+              <strong>RidiaLArt-Vision</strong> — associé à <strong>The RidiaLArt</strong> et à l&apos;élan <em>« L&apos;écho visuel du patrimoine »</em> — désigne l&apos;univers de recherche, de création et de médiation artistique où la vision prolonge l&apos;héritage culturel. Il s&apos;appuie sur un <strong>afrofuturisme endogène</strong> et sur le mot d&apos;ordre <em>« Le code par nous et pour nous »</em>, affirmant que l&apos;avenir ne se calque pas sur des modèles extérieurs, mais se cultive à partir de nos propres racines et de notre propre maîtrise technique.
+            </p>
+            <p>
+              Ce concept relie le patrimoine sénégalais — musiciens sur scène, instruments traditionnels, percussions, oralité, symbolique de la terre, de la matière et des références culturelles — aux technologies contemporaines, afin que l&apos;outil numérique prolonge la cadence endogène sans effacer l&apos;origine.
+            </p>
+          </div>
+
+          {/* Citation manifeste */}
+          <blockquote className="rounded-2xl bg-[#14111C] border border-[#D4AF37]/35 px-5 py-4 text-center">
+            <p className="font-['Cinzel',serif] text-sm sm:text-base font-semibold text-[#D4AF37] leading-relaxed">
+              « Le code par nous et pour nous. L&apos;avenir ne se calque pas, il se cultive. »
+            </p>
+            <footer className="text-xs text-slate-400 mt-1.5">
+              Mamadou Baytir Ndiaye (The RidiaLArt) · Studio RidiaLArt-Vision
+            </footer>
+          </blockquote>
+
+          {/* Palette symbolique du Studio */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
+            <div className="rounded-2xl bg-[#14111C] border border-white/10 p-4 space-y-1.5">
+              <div className="flex items-center space-x-2">
+                <span className="w-3.5 h-3.5 rounded-sm bg-[#0B0A0F] border border-white/30 flex-shrink-0" />
+                <span className="text-xs font-bold text-white">Obsidienne</span>
+              </div>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                La chambre noire de création, l&apos;espace d&apos;écoute, de silence et de projection visuelle.
+              </p>
+            </div>
+
+            <div className="rounded-2xl bg-[#14111C] border border-white/10 p-4 space-y-1.5">
+              <div className="flex items-center space-x-2">
+                <span className="w-3.5 h-3.5 rounded-sm bg-[#D4AF37] flex-shrink-0" />
+                <span className="text-xs font-bold text-[#D4AF37]">Or Souverain</span>
+              </div>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                La lumière de la mémoire, le rayonnement du patrimoine oral et la souveraineté créative.
+              </p>
+            </div>
+
+            <div className="rounded-2xl bg-[#14111C] border border-white/10 p-4 space-y-1.5">
+              <div className="flex items-center space-x-2">
+                <span className="w-3.5 h-3.5 rounded-sm bg-[#C86D51] flex-shrink-0" />
+                <span className="text-xs font-bold text-[#C86D51]">Terracotta</span>
+              </div>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                La symbolique de la terre, la matière organique et l&apos;ancrage vivant de la cadence endogène.
+              </p>
+            </div>
+          </div>
+
+          <div className="pt-4 border-t border-white/5 flex items-center justify-between gap-4 text-xs text-slate-400">
+            <span className="flex items-center space-x-2">
+              <Sparkles className="w-3.5 h-3.5 text-[#D4AF37] flex-shrink-0" />
+              <span>Studio RidiaLArt-Vision · L&apos;écho visuel du patrimoine</span>
+            </span>
+            <button
+              onClick={onBackHome}
+              className="text-[#D4AF37] hover:underline font-semibold whitespace-nowrap shrink-0 cursor-pointer flex items-center space-x-1"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>Retour au studio</span>
+            </button>
+          </div>
+        </section>
+      </main>
+    </div>
+  );
+};
