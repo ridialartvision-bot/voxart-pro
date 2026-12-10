@@ -25,8 +25,11 @@ async function startServer() {
     next();
   });
 
+  const APP_VERSION = '1.0.4';
+  const APP_RELEASE_TIME = Date.now();
+
   app.get('/api/version', (_req, res) => {
-    let pkgVer = '1.0.3';
+    let pkgVer = APP_VERSION;
     try {
       const raw = fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8');
       pkgVer = JSON.parse(raw).version || pkgVer;
@@ -35,8 +38,11 @@ async function startServer() {
     }
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     res.json({
-      appName: 'VoxArt Pro',
       version: process.env.VITE_APP_VERSION || pkgVer,
+      releaseTime: APP_RELEASE_TIME,
+      name: 'VoxArt Pro',
+      timestamp: Date.now(),
+      appName: 'VoxArt Pro',
       aiConfigured: Boolean(process.env.GEMINI_API_KEY),
       liveUpdateMode: true,
       liveUrl: 'https://ais-pre-qxrmvhugvtqxncdkhkbanp-914199532589.europe-west2.run.app',
