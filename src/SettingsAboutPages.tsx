@@ -1,14 +1,19 @@
 import React, { useState } from 'react';
 import {
   ArrowLeft,
+  CheckCircle2,
   ChevronRight,
+  Download,
+  ExternalLink,
   Info,
+  RefreshCw,
   RotateCcw,
   Save,
   SlidersHorizontal,
   Trash2,
   Film,
   Sparkles,
+  WifiOff,
 } from 'lucide-react';
 import { VideoTransitionType } from './storage';
 
@@ -79,6 +84,122 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [confirmClearDrafts, setConfirmClearDrafts] = useState(false);
   const [isClearingDrafts, setIsClearingDrafts] = useState(false);
   const [resetNotice, setResetNotice] = useState(false);
+
+  const installedVersion = import.meta.env.VITE_APP_VERSION || '1.0.0';
+  const installedBuild = Number(import.meta.env.VITE_APP_BUILD_NUMBER || '1') || 1;
+  const [updateCheckStatus, setUpdateCheckStatus] = useState<
+    'idle' | 'checking' | 'available' | 'upToDate' | 'offline' | 'error'
+  >('idle');
+  const [updateDetails, setUpdateDetails] = useState<{
+    releaseName: string;
+    tagName: string;
+    buildNumber: number;
+    publishedAt: string;
+    apkName: string;
+    apkUrl: string;
+    apkSizeMb: string | null;
+    releasePageUrl: string;
+    errorMessage?: string;
+  } | null>(null);
+
+  const handleCheckUpdates = async () => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setUpdateCheckStatus('offline');
+      return;
+    }
+
+    setUpdateCheckStatus('checking');
+    setUpdateDetails(null);
+
+    const repoReleasesUrl = 'https://github.com/ridialartvision-bot/voxart-pro/releases';
+    try {
+      let releaseData: {
+        tag_name?: string;
+        name?: string;
+        published_at?: string;
+        html_url?: string;
+        assets?: Array<{ name?: string; browser_download_url?: string; size?: number }>;
+      } | null = null;
+
+      const latestRes = await fetch(
+        'https://api.github.com/repos/ridialartvision-bot/voxart-pro/releases/latest',
+        { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' }
+      );
+
+      if (latestRes.ok) {
+        releaseData = await latestRes.json();
+      } else {
+        const listRes = await fetch(
+          'https://api.github.com/repos/ridialartvision-bot/voxart-pro/releases?per_page=1',
+          { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' }
+        );
+        if (listRes.ok) {
+          const list = await listRes.json();
+          if (Array.isArray(list) && list.length > 0) {
+            releaseData = list[0];
+          }
+        }
+      }
+
+      if (!releaseData) {
+        setUpdateCheckStatus('error');
+        setUpdateDetails({
+          releaseName: '',
+          tagName: '',
+          buildNumber: installedBuild,
+          publishedAt: '',
+          apkName: '',
+          apkUrl: '',
+          apkSizeMb: null,
+          releasePageUrl: repoReleasesUrl,
+          errorMessage: 'Aucune version publiée détectée pour le moment sur GitHub Releases.',
+        });
+        return;
+      }
+
+      const tag = releaseData.tag_name || '';
+      const apkAsset = releaseData.assets?.find(a => (a.name || '').toLowerCase().endsWith('.apk'));
+      const buildMatch = (tag + ' ' + (apkAsset?.name || '')).match(/(?:v|build)(\d+)/i);
+      const remoteBuild = buildMatch ? Number(buildMatch[1]) : 0;
+      const apkSizeMb =
+        apkAsset && typeof apkAsset.size === 'number'
+          ? (apkAsset.size / (1024 * 1024)).toFixed(1)
+          : null;
+
+      const info = {
+        releaseName: releaseData.name || `VoxArt Pro ${tag}`,
+        tagName: tag || `build${remoteBuild}`,
+        buildNumber: remoteBuild,
+        publishedAt: releaseData.published_at
+          ? new Date(releaseData.published_at).toLocaleDateString('fr-FR')
+          : '',
+        apkName: apkAsset?.name || 'VoxArt-Pro.apk',
+        apkUrl: apkAsset?.browser_download_url || releaseData.html_url || repoReleasesUrl,
+        apkSizeMb,
+        releasePageUrl: releaseData.html_url || repoReleasesUrl,
+      };
+
+      setUpdateDetails(info);
+      if (remoteBuild > installedBuild) {
+        setUpdateCheckStatus('available');
+      } else {
+        setUpdateCheckStatus('upToDate');
+      }
+    } catch {
+      setUpdateCheckStatus('error');
+      setUpdateDetails({
+        releaseName: '',
+        tagName: '',
+        buildNumber: installedBuild,
+        publishedAt: '',
+        apkName: '',
+        apkUrl: '',
+        apkSizeMb: null,
+        releasePageUrl: repoReleasesUrl,
+        errorMessage: 'Impossible de joindre le serveur de mises à jour. Vérifiez votre connexion Internet.',
+      });
+    }
+  };
 
   const handleConfirmClear = async () => {
     setIsClearingDrafts(true);
@@ -416,7 +537,114 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           </div>
         </section>
 
-        {/* 5. Bouton À propos */}
+        {/* 5. Mises à jour de l'application */}
+        <section className="space-y-4">
+          <div className="border-b border-white/10 pb-2">
+            <h2 className="text-sm font-bold text-[#D4AF37]">05. Mises à jour &amp; Version</h2>
+            <p className="text-xs text-slate-400 mt-0.5 tabular-nums">
+              Version installée : v{installedVersion} · Build #{installedBuild}
+            </p>
+          </div>
+
+          <div className="rounded-2xl bg-[#14111C] border border-white/10 p-4 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1 min-w-0">
+                <p className="text-sm font-semibold text-white">Rechercher une mise à jour</p>
+                <p className="text-xs text-slate-400 leading-relaxed">
+                  Vérifie en ligne si une version plus récente de VoxArt Pro est disponible et permet de la télécharger directement.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleCheckUpdates}
+                disabled={updateCheckStatus === 'checking'}
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#C86D51] text-[#0B0A0F] font-bold text-xs flex items-center justify-center space-x-2 hover:brightness-110 transition whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw className={`w-4 h-4 ${updateCheckStatus === 'checking' ? 'animate-spin' : ''}`} />
+                <span>{updateCheckStatus === 'checking' ? 'Recherche...' : 'Rechercher une mise à jour'}</span>
+              </button>
+            </div>
+
+            {updateCheckStatus === 'available' && updateDetails && (
+              <div className="rounded-xl bg-[#D4AF37]/10 border border-[#D4AF37]/40 p-3.5 space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-bold text-[#D4AF37]">
+                      Nouvelle version disponible : {updateDetails.releaseName}
+                    </p>
+                    <p className="text-[11px] text-slate-300 mt-0.5">
+                      {updateDetails.publishedAt ? `Publiée le ${updateDetails.publishedAt}` : 'Dernière version'}
+                      {updateDetails.apkSizeMb ? ` · ${updateDetails.apkSizeMb} Mo` : ''}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={updateDetails.apkUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="min-h-[40px] px-4 py-2 rounded-xl bg-[#D4AF37] text-[#0B0A0F] font-extrabold text-xs inline-flex items-center space-x-2 hover:brightness-110 transition"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>Télécharger la mise à jour (.apk)</span>
+                  </a>
+                  <a
+                    href={updateDetails.releasePageUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="min-h-[40px] px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-slate-200 hover:text-white text-xs font-semibold inline-flex items-center space-x-1.5 transition"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Voir les notes</span>
+                  </a>
+                </div>
+              </div>
+            )}
+
+            {updateCheckStatus === 'upToDate' && updateDetails && (
+              <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/30 p-3 flex items-center justify-between gap-3 text-xs text-emerald-300">
+                <div className="flex items-center space-x-2">
+                  <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+                  <span>
+                    Votre application est à jour ({updateDetails.releaseName || `Build #${installedBuild}`}).
+                  </span>
+                </div>
+                <a
+                  href={updateDetails.releasePageUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-emerald-200 underline whitespace-nowrap shrink-0"
+                >
+                  Releases
+                </a>
+              </div>
+            )}
+
+            {updateCheckStatus === 'offline' && (
+              <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-3 flex items-center space-x-2 text-xs text-amber-200">
+                <WifiOff className="w-4 h-4 flex-shrink-0" />
+                <span>Connexion Internet requise pour rechercher une mise à jour.</span>
+              </div>
+            )}
+
+            {updateCheckStatus === 'error' && updateDetails && (
+              <div className="rounded-xl bg-white/5 border border-white/10 p-3 flex items-center justify-between gap-3 text-xs text-slate-300">
+                <span>{updateDetails.errorMessage}</span>
+                <a
+                  href={updateDetails.releasePageUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[#D4AF37] underline whitespace-nowrap shrink-0"
+                >
+                  Ouvrir GitHub
+                </a>
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* 6. Bouton À propos */}
         <section className="pt-2">
           <button
             onClick={onOpenAbout}

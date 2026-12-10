@@ -483,6 +483,39 @@ export default function App() {
   const audioRefs = useRef<Record<string, HTMLAudioElement>>({});
   const pipVideoRefs = useRef<Record<string, HTMLVideoElement>>({});
   const pipImageRefs = useRef<Record<string, HTMLImageElement>>({});
+  const mediaPoolContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const clearMediaPools = useCallback(() => {
+    Object.values(videoRefs.current).forEach(v => {
+      try {
+        v.pause();
+        v.remove();
+      } catch {
+        // ignore
+      }
+    });
+    Object.values(audioRefs.current).forEach(a => {
+      try {
+        a.pause();
+        a.remove();
+      } catch {
+        // ignore
+      }
+    });
+    Object.values(pipVideoRefs.current).forEach(pv => {
+      try {
+        pv.pause();
+        pv.remove();
+      } catch {
+        // ignore
+      }
+    });
+    videoRefs.current = {};
+    mainImageRefs.current = {};
+    audioRefs.current = {};
+    pipVideoRefs.current = {};
+    pipImageRefs.current = {};
+  }, []);
 
   // Persistent WebAudio graph
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -737,11 +770,7 @@ export default function App() {
   );
 
   const handleOpenDraft = useCallback((draft: DraftProject, resumeTime = 0) => {
-    videoRefs.current = {};
-    mainImageRefs.current = {};
-    audioRefs.current = {};
-    pipVideoRefs.current = {};
-    pipImageRefs.current = {};
+    clearMediaPools();
     const restoredClips: VideoClip[] = draft.clips.map(c => {
       const url = c.blob ? URL.createObjectURL(c.blob) : '';
       if (url && c.blob) blobCacheRef.current.set(url, c.blob);
@@ -1064,11 +1093,7 @@ export default function App() {
     }));
 
     if (replaceProject) {
-      videoRefs.current = {};
-      mainImageRefs.current = {};
-      audioRefs.current = {};
-      pipVideoRefs.current = {};
-      pipImageRefs.current = {};
+      clearMediaPools();
       setClips(clipsWithTransitions);
       setPipItems([]);
       setAudioTracks([]);
@@ -1177,16 +1202,39 @@ export default function App() {
 
   // Sync hidden video & audio DOM elements and attach seeked/loadeddata listeners
   useEffect(() => {
+    const pool = mediaPoolContainerRef.current;
+    const clipIds = new Set(clips.map(c => c.id));
+    Object.entries(videoRefs.current).forEach(([id, v]) => {
+      if (!clipIds.has(id)) {
+        try {
+          v.pause();
+          v.remove();
+        } catch {
+          // ignore
+        }
+        delete videoRefs.current[id];
+      }
+    });
+    Object.keys(mainImageRefs.current).forEach(id => {
+      if (!clipIds.has(id)) delete mainImageRefs.current[id];
+    });
+
     clips.forEach(clip => {
-      if (clip.type === 'video' && clip.url && !videoRefs.current[clip.id]) {
-        const v = document.createElement('video');
-        v.src = clip.url;
-        v.playsInline = true;
-        v.preload = 'auto';
-        v.addEventListener('loadeddata', () => setRenderTick(t => t + 1));
-        v.addEventListener('seeked', () => setRenderTick(t => t + 1));
-        v.load();
-        videoRefs.current[clip.id] = v;
+      if (clip.type === 'video' && clip.url) {
+        let v = videoRefs.current[clip.id];
+        if (!v) {
+          v = document.createElement('video');
+          v.src = clip.url;
+          v.playsInline = true;
+          v.preload = 'auto';
+          v.addEventListener('loadeddata', () => setRenderTick(t => t + 1));
+          v.addEventListener('seeked', () => setRenderTick(t => t + 1));
+          v.load();
+          videoRefs.current[clip.id] = v;
+        }
+        if (pool && v.parentElement !== pool) {
+          pool.appendChild(v);
+        }
       } else if (clip.type === 'image' && clip.url && !mainImageRefs.current[clip.id]) {
         const img = new Image();
         img.src = clip.url;
@@ -1195,10 +1243,26 @@ export default function App() {
       }
     });
 
+    const trackIds = new Set(audioTracks.map(t => t.id));
+    Object.entries(audioRefs.current).forEach(([id, a]) => {
+      if (!trackIds.has(id)) {
+        try {
+          a.pause();
+          a.remove();
+        } catch {
+          // ignore
+        }
+        delete audioRefs.current[id];
+      }
+    });
+
     audioTracks.forEach(track => {
       const existing = audioRefs.current[track.id];
       if (track.url && (!existing || existing.dataset.trackUrl !== track.url)) {
-        if (existing) existing.pause();
+        if (existing) {
+          existing.pause();
+          existing.remove();
+        }
         const a = document.createElement('audio');
         a.src = track.url;
         a.dataset.trackUrl = track.url;
@@ -1206,14 +1270,34 @@ export default function App() {
         a.volume = track.volume;
         a.load();
         audioRefs.current[track.id] = a;
+        if (pool) pool.appendChild(a);
+      } else if (existing && pool && existing.parentElement !== pool) {
+        pool.appendChild(existing);
       }
     });
+
+    const pipIds = new Set(pipItems.map(p => p.id));
+    Object.entries(pipVideoRefs.current).forEach(([id, pv]) => {
+      if (!pipIds.has(id)) {
+        try {
+          pv.pause();
+          pv.remove();
+        } catch {
+          // ignore
+        }
+        delete pipVideoRefs.current[id];
+      }
+    });
+
     pipItems.forEach(pip => {
       if (!pip.url) return;
       if (pip.mediaType === 'video') {
         const existing = pipVideoRefs.current[pip.id];
         if (!existing || existing.dataset.pipUrl !== pip.url) {
-          if (existing) existing.pause();
+          if (existing) {
+            existing.pause();
+            existing.remove();
+          }
           const v = document.createElement('video');
           v.src = pip.url;
           v.dataset.pipUrl = pip.url;
@@ -1224,6 +1308,9 @@ export default function App() {
           v.addEventListener('seeked', () => setRenderTick(t => t + 1));
           v.load();
           pipVideoRefs.current[pip.id] = v;
+          if (pool) pool.appendChild(v);
+        } else if (pool && existing.parentElement !== pool) {
+          pool.appendChild(existing);
         }
       } else {
         const existingImg = pipImageRefs.current[pip.id];
@@ -1236,7 +1323,7 @@ export default function App() {
         }
       }
     });
-  }, [clips, audioTracks, pipItems]);
+  }, [clips, audioTracks, pipItems, screen]);
 
   // Helper: get active clip and local clip time from global currentTime
   const getActiveClipInfo = useCallback((time: number) => {
@@ -1281,7 +1368,8 @@ export default function App() {
         if (isPlaying) {
           v.muted = isVideoMuted;
           v.volume = isVideoMuted ? 0 : 1;
-          ensureAudioNode(v, isVideoMuted ? 0 : 1);
+          const existingGain = mediaGainMapRef.current.get(v);
+          if (existingGain) existingGain.gain.value = isVideoMuted ? 0 : 1;
           if (Math.abs(v.currentTime - clampedTarget) > 0.35) {
             v.currentTime = clampedTarget;
           }
@@ -1348,8 +1436,10 @@ export default function App() {
       }
 
       const effectiveVol = track.muted || isVideoMuted ? 0 : Math.min(1, Math.max(0, track.volume * fadeMul));
+      a.muted = effectiveVol === 0;
       a.volume = effectiveVol;
-      ensureAudioNode(a, effectiveVol);
+      const existingGain = mediaGainMapRef.current.get(a);
+      if (existingGain) existingGain.gain.value = effectiveVol;
 
       if (isPlaying && inRange) {
         const rawLocalTime = (track.sourceStart || 0) + localElapsed;
@@ -1366,7 +1456,72 @@ export default function App() {
         if (!a.paused) a.pause();
       }
     });
-  }, [isPlaying, currentTime, isVideoMuted, audioTracks, pipItems, getActiveClipInfo, ensureAudioNode]);
+  }, [isPlaying, currentTime, isVideoMuted, audioTracks, pipItems, getActiveClipInfo]);
+
+  // Synchronous play/pause toggle inside user gesture so Android WebView unlocks native audio & video immediately
+  const handleTogglePlay = useCallback(() => {
+    if (isPlaying) {
+      Object.values(videoRefs.current).forEach(v => {
+        if (!v.paused) v.pause();
+      });
+      Object.values(pipVideoRefs.current).forEach(pv => {
+        if (!pv.paused) pv.pause();
+      });
+      Object.values(audioRefs.current).forEach(a => {
+        if (!a.paused) a.pause();
+      });
+      setIsPlaying(false);
+      return;
+    }
+
+    if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
+      audioCtxRef.current.resume().catch(() => {});
+    }
+
+    const activeInfo = getActiveClipInfo(currentTime);
+    if (activeInfo) {
+      const v = videoRefs.current[activeInfo.clip.id];
+      if (v) {
+        const speed = activeInfo.clip.speed ?? 1;
+        if (v.playbackRate !== speed) v.playbackRate = speed;
+        const sourceTime = (activeInfo.clip.sourceStart || 0) + activeInfo.clipTime * speed;
+        const clampedTarget = v.duration && isFinite(v.duration)
+          ? Math.min(sourceTime, Math.max(0, v.duration - 0.05))
+          : sourceTime;
+        if (Math.abs(v.currentTime - clampedTarget) > 0.35) {
+          v.currentTime = clampedTarget;
+        }
+        v.muted = isVideoMuted;
+        v.volume = isVideoMuted ? 0 : 1;
+        const existingGain = mediaGainMapRef.current.get(v);
+        if (existingGain) existingGain.gain.value = isVideoMuted ? 0 : 1;
+        v.play().catch(() => {});
+      }
+    }
+
+    audioTracks.forEach(track => {
+      const a = audioRefs.current[track.id];
+      if (!a) return;
+      const inRange = currentTime >= track.startTime && currentTime < track.startTime + track.duration;
+      if (!inRange) return;
+      const effVol = track.muted || isVideoMuted ? 0 : Math.min(1, Math.max(0, track.volume));
+      a.muted = effVol === 0;
+      a.volume = effVol;
+      const existingGain = mediaGainMapRef.current.get(a);
+      if (existingGain) existingGain.gain.value = effVol;
+      const localElapsed = Math.max(0, currentTime - track.startTime);
+      const rawLocal = (track.sourceStart || 0) + localElapsed;
+      const targetAudioTime = a.duration && isFinite(a.duration)
+        ? Math.min(rawLocal, Math.max(0, a.duration - 0.05))
+        : rawLocal;
+      if (Math.abs(a.currentTime - targetAudioTime) > 0.35) {
+        a.currentTime = targetAudioTime;
+      }
+      a.play().catch(() => {});
+    });
+
+    setIsPlaying(true);
+  }, [isPlaying, currentTime, isVideoMuted, audioTracks, getActiveClipInfo]);
 
   // Timeline animation loop
   useEffect(() => {
@@ -2746,10 +2901,57 @@ export default function App() {
   };
 
   const handleRemoveClip = (id: string) => {
-    if (clips.length <= 1) return;
+    const targetClip = clips.find(c => c.id === id);
+    if (!targetClip) return;
+
+    if (clips.length <= 1 && targetClip.type === 'blank') {
+      showToast('Ajoutez une vidéo ou image avec + pour remplacer la toile vierge.', 'info');
+      return;
+    }
+
+    setIsPlaying(false);
     pushHistory();
-    setClips(prev => prev.filter(c => c.id !== id));
-    if (selectedClipId === id) setSelectedClipId(null);
+
+    const cachedV = videoRefs.current[id];
+    if (cachedV) {
+      try {
+        cachedV.pause();
+        cachedV.remove();
+      } catch {
+        // ignore
+      }
+      delete videoRefs.current[id];
+    }
+    delete mainImageRefs.current[id];
+
+    if (clips.length <= 1) {
+      const blankThumb = createDemoThumbnail('Toile vierge', '#181424', '#0B0A0F');
+      const blankClip: VideoClip = {
+        id: 'blank-' + Date.now(),
+        name: 'Toile vierge',
+        url: '',
+        duration: 5,
+        thumbnail: blankThumb,
+        thumbnails: [blankThumb],
+        type: 'blank',
+      };
+      setClips([blankClip]);
+      setSelectedClipId(null);
+      setCurrentTime(0);
+      showToast('Vidéo supprimée — utilisez + pour en importer une autre.', 'success');
+      return;
+    }
+
+    const remaining = clips.filter(c => c.id !== id);
+    const newTotal = remaining.reduce((acc, c) => acc + c.duration, 0);
+    setClips(remaining);
+    if (selectedClipId === id) {
+      setSelectedClipId(remaining[0]?.id ?? null);
+    }
+    if (currentTime > newTotal) {
+      setCurrentTime(Math.max(0, Number((newTotal - 0.1).toFixed(1))));
+    }
+    showToast('Clip supprimé.', 'success');
   };
 
   const handleMoveClip = (index: number, dir: -1 | 1) => {
@@ -3367,7 +3569,13 @@ export default function App() {
   const generateAiScript = async () => {
     setIsGeneratingAi(true);
     try {
-      const res = await fetch('/api/ai/generate-script', {
+      const isCapacitorNative =
+        window.location.protocol === 'capacitor:' ||
+        (window.location.hostname === 'localhost' && window.location.port === '');
+      const apiBase = isCapacitorNative
+        ? (import.meta.env.VITE_API_BASE_URL || 'https://ais-pre-qxrmvhugvtqxncdkhkbanp-914199532589.europe-west2.run.app').replace(/\/$/, '')
+        : '';
+      const res = await fetch(`${apiBase}/api/ai/generate-script`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ topic: aiTopic, style: 'Cinématique et élégant', duration: `${totalDuration}s` }),
@@ -3399,7 +3607,7 @@ export default function App() {
         showToast(data?.error || 'Impossible de générer le texte.', 'error');
       }
     } catch {
-      showToast('Connexion serveur indisponible pour l’IA. Utilisez l’outil Texte pour saisir votre légende.', 'info');
+      showToast('Connexion Internet ou serveur indisponible pour l’Assistant IA.', 'info');
     } finally {
       setIsGeneratingAi(false);
     }
@@ -3882,6 +4090,13 @@ export default function App() {
         }}
       />
 
+      {/* Conteneur DOM persistant hors champ pour que WebView Android ne coupe pas le son ni le décodage des médias */}
+      <div
+        ref={mediaPoolContainerRef}
+        className="fixed -left-[9999px] top-0 w-4 h-4 opacity-[0.01] pointer-events-none overflow-hidden"
+        aria-hidden="true"
+      />
+
       {/* HAUT : Header Compact */}
       <header className="h-12 px-4 border-b border-white/10 flex items-center justify-between flex-shrink-0 bg-[#121018]">
         <button
@@ -4010,7 +4225,7 @@ export default function App() {
                 setSelectedPipId(null);
                 setActivePipPanel(null);
               } else {
-                setIsPlaying(p => !p);
+                handleTogglePlay();
               }
             }}
             className="max-h-full max-w-full object-contain rounded-xl border border-white/10 shadow-2xl bg-black touch-none cursor-pointer"
@@ -4933,7 +5148,7 @@ export default function App() {
           </div>
 
           <button
-            onClick={() => setIsPlaying(!isPlaying)}
+            onClick={handleTogglePlay}
             className="w-8 h-8 rounded-full bg-white text-[#0B0A0F] flex items-center justify-center hover:scale-105 transition shadow-md cursor-pointer"
           >
             {isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
@@ -5370,6 +5585,17 @@ export default function App() {
               );
             })}
 
+            {activeClip && (clips.length > 1 || activeClip.type !== 'blank') && (
+              <button
+                onClick={() => handleRemoveClip(activeClip.id)}
+                className="flex flex-col items-center space-y-0.5 px-2.5 py-1 rounded-xl text-red-400 hover:bg-red-500/15 transition cursor-pointer flex-shrink-0"
+                title={`Supprimer « ${activeClip.name} »`}
+              >
+                <Trash2 className="w-4 h-4" />
+                <span className="text-[10px] font-medium">Suppr.</span>
+              </button>
+            )}
+
             {selectedText && (
               <>
                 <div className="w-px h-6 bg-white/10 mx-0.5 flex-shrink-0" />
@@ -5404,22 +5630,22 @@ export default function App() {
 
         {/* Barre contextuelle : Clip sélectionné (uniquement hors sélection texte, audio ou PIP) */}
         {!selectedText && !selectedAudio && !selectedPip && selectedClip && (
-            <div className="px-3 py-1 bg-black/35 flex items-center justify-between text-[11px] border-b border-white/5">
-              <span className="text-slate-300 truncate max-w-[140px] font-medium">
+            <div className="px-3 py-1 bg-black/35 flex items-center justify-between gap-2 text-[11px] border-b border-white/5 overflow-x-auto no-scrollbar">
+              <span className="text-slate-300 truncate max-w-[120px] font-medium flex-shrink-0">
                 {selectedClip.name} ({selectedClip.duration}s)
               </span>
-              <div className="flex items-center space-x-1.5">
+              <div className="flex items-center space-x-1.5 flex-shrink-0">
                 <button
                   onClick={() => handleMoveClip(selectedClipIndex, -1)}
                   disabled={selectedClipIndex <= 0}
-                  className="p-1 rounded bg-white/5 hover:bg-white/10 disabled:opacity-30"
+                  className="p-1 rounded bg-white/5 hover:bg-white/10 disabled:opacity-30 flex-shrink-0 cursor-pointer"
                 >
                   <ChevronLeft className="w-3.5 h-3.5" />
                 </button>
                 <button
                   onClick={() => handleMoveClip(selectedClipIndex, 1)}
                   disabled={selectedClipIndex >= clips.length - 1}
-                  className="p-1 rounded bg-white/5 hover:bg-white/10 disabled:opacity-30"
+                  className="p-1 rounded bg-white/5 hover:bg-white/10 disabled:opacity-30 flex-shrink-0 cursor-pointer"
                 >
                   <ChevronRight className="w-3.5 h-3.5" />
                 </button>
@@ -5432,7 +5658,7 @@ export default function App() {
                       )
                     );
                   }}
-                  className="px-1.5 py-0.5 rounded bg-white/5 hover:bg-white/10 font-bold"
+                  className="px-1.5 py-0.5 rounded bg-white/5 hover:bg-white/10 font-bold flex-shrink-0 cursor-pointer"
                 >
                   -0.5s
                 </button>
@@ -5445,14 +5671,14 @@ export default function App() {
                       )
                     );
                   }}
-                  className="px-1.5 py-0.5 rounded bg-white/5 hover:bg-white/10 font-bold"
+                  className="px-1.5 py-0.5 rounded bg-white/5 hover:bg-white/10 font-bold flex-shrink-0 cursor-pointer"
                 >
                   +0.5s
                 </button>
                 <button
                   onClick={() => handleSwitchClipToPip(selectedClip.id)}
                   disabled={selectedClip.type === 'blank' && clips.length === 1}
-                  className="px-2 py-0.5 rounded bg-[#00F0FF]/15 border border-[#00F0FF]/40 text-[#00F0FF] hover:bg-[#00F0FF]/25 font-bold flex items-center space-x-1 cursor-pointer disabled:opacity-40"
+                  className="px-2 py-0.5 rounded bg-[#00F0FF]/15 border border-[#00F0FF]/40 text-[#00F0FF] hover:bg-[#00F0FF]/25 font-bold flex items-center space-x-1 cursor-pointer disabled:opacity-40 flex-shrink-0"
                   title="Basculer ce clip en superposition PIP"
                 >
                   <ArrowUpFromLine className="w-3 h-3" />
@@ -5465,19 +5691,21 @@ export default function App() {
                       setTransitionTargetClipId(targetId);
                       setActiveTool('transition');
                     }}
-                    className="px-2 py-0.5 rounded bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#D4AF37] hover:bg-[#D4AF37]/25 font-bold flex items-center space-x-1 cursor-pointer"
+                    className="px-2 py-0.5 rounded bg-[#D4AF37]/15 border border-[#D4AF37]/40 text-[#D4AF37] hover:bg-[#D4AF37]/25 font-bold flex items-center space-x-1 cursor-pointer flex-shrink-0"
                     title="Choisir la transition"
                   >
                     <ArrowRightLeft className="w-3 h-3" />
                     <span>Transition</span>
                   </button>
                 )}
-                {clips.length > 1 && (
+                {(clips.length > 1 || selectedClip.type !== 'blank') && (
                   <button
                     onClick={() => handleRemoveClip(selectedClip.id)}
-                    className="p-1 rounded bg-red-500/15 text-red-400 hover:bg-red-500/25"
+                    className="px-2 py-0.5 rounded bg-red-500/20 border border-red-500/40 text-red-300 hover:bg-red-500/30 font-bold flex items-center space-x-1 cursor-pointer flex-shrink-0"
+                    title="Supprimer cette vidéo / ce clip"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
+                    <span>Suppr.</span>
                   </button>
                 )}
               </div>
@@ -5813,7 +6041,9 @@ export default function App() {
                             e.stopPropagation();
                             setSelectedTextId(null);
                             setSelectedAudioId(null);
+                            setSelectedPipId(null);
                             setActiveAudioPanel(null);
+                            setActivePipPanel(null);
                             setSelectedClipId(clip.id);
                           }}
                           style={{ width: `${clipWidthPx}px` }}

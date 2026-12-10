@@ -4,7 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, Type } from '@google/genai';
 
 dotenv.config();
 
@@ -14,41 +14,89 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '50mb' }));
 
+  // Allow cross-origin calls from Capacitor Android WebView (https://localhost) to /api/*
+  app.use('/api', (req, res, next) => {
+    res.header('Access-Control-Allow-Origin', '*');
+    res.header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.header('Access-Control-Allow-Headers', 'Content-Type');
+    if (req.method === 'OPTIONS') {
+      return res.sendStatus(204);
+    }
+    next();
+  });
+
+  app.get('/api/version', (_req, res) => {
+    res.json({
+      appName: 'VoxArt Pro',
+      version: process.env.VITE_APP_VERSION || '1.0.0',
+      aiConfigured: Boolean(process.env.GEMINI_API_KEY),
+    });
+  });
+
   // Gemini AI endpoint for script generation / voiceover ideas
   app.post('/api/ai/generate-script', async (req, res) => {
     try {
-      const { topic, style, duration } = req.body;
-      const apiKey = process.env.GEMINI_API_KEY;
-      if (!apiKey) {
-        return res.status(400).json({ error: 'GEMINI_API_KEY is not configured in environment secrets.' });
+      const { topic, style, duration } = req.body || {};
+      const cleanTopic = typeof topic === 'string' ? topic.trim() : '';
+      if (!cleanTopic) {
+        return res.status(400).json({ error: 'Veuillez saisir un sujet pour générer le script.' });
       }
 
-      const ai = new GoogleGenAI({ apiKey });
-      const prompt = `You are a professional voice-over and video scriptwriter for Studio RidiaLArt-Vision. 
-Write a high-impact, engaging ${duration || '30-second'} video voice-over script about: "${topic}".
-Style: ${style || 'Professional and cinematic'}.
-Provide the output in JSON format with:
-- title: string
-- synopsis: string
-- segments: array of objects containing { timecode: string, visualCue: string, voiceoverText: string }
-`;
+      const apiKey = process.env.GEMINI_API_KEY;
+      if (!apiKey) {
+        return res.status(503).json({
+          error: 'Assistant IA non configuré : ajoutez GEMINI_API_KEY dans les secrets du serveur.',
+        });
+      }
+
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      });
+
+      const prompt = `Tu es un scénariste voix off et monteur vidéo professionnel pour Studio RidiaLArt-Vision.
+Rédige un script voix off percutant et fluide en français pour une vidéo d'une durée de ${duration || '30s'} sur le sujet : "${cleanTopic}".
+Style demandé : ${style || 'Cinématique et élégant'}.
+Propose des segments courts et dynamiques prêts à être incrustés à l'écran et lus en voix off.`;
 
       const response = await ai.models.generateContent({
-        model: 'gemini-3.5-flash-lite',
+        model: 'gemini-4-hydrogen',
         contents: prompt,
         config: {
           responseMimeType: 'application/json',
-        }
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING, description: 'Titre du script vidéo.' },
+              synopsis: { type: Type.STRING, description: 'Résumé court du concept.' },
+              segments: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    timecode: { type: Type.STRING },
+                    visualCue: { type: Type.STRING },
+                    voiceoverText: { type: Type.STRING },
+                  },
+                },
+              },
+            },
+          },
+        },
       });
 
-      const text = response.text;
+      const text = (response.text ?? '').trim();
       if (!text) {
-        throw new Error('No response generated from Gemini.');
+        throw new Error('Aucune réponse générée par Gemini.');
       }
       const data = JSON.parse(text);
       res.json(data);
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Failed to generate script';
+      const message = error instanceof Error ? error.message : 'Échec de la génération IA';
       console.error('Gemini API Error:', error);
       res.status(500).json({ error: message });
     }
