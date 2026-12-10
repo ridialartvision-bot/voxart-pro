@@ -26,7 +26,7 @@ async function startServer() {
   });
 
   app.get('/api/version', (_req, res) => {
-    let pkgVer = '1.0.2';
+    let pkgVer = '1.0.3';
     try {
       const raw = fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8');
       pkgVer = JSON.parse(raw).version || pkgVer;

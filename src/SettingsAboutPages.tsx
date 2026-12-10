@@ -14,6 +14,7 @@ import {
   Film,
   Sparkles,
   WifiOff,
+  Globe,
 } from 'lucide-react';
 import { VideoTransitionType } from './storage';
 
@@ -32,6 +33,12 @@ export interface AppSettings {
 }
 
 export const APP_SETTINGS_KEY = 'voxart_app_settings';
+export const LIVE_URL_STORAGE_KEY = 'voxart_live_server_url';
+export const LIVE_AUTO_STORAGE_KEY = 'voxart_live_auto_enabled';
+export const DEFAULT_LIVE_URL = (
+  import.meta.env.VITE_API_BASE_URL ||
+  'https://ais-pre-qxrmvhugvtqxncdkhkbanp-914199532589.europe-west2.run.app'
+).replace(/\/$/, '');
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   defaultAspectRatio: '9:16',
@@ -85,12 +92,32 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [isClearingDrafts, setIsClearingDrafts] = useState(false);
   const [resetNotice, setResetNotice] = useState(false);
 
-  const installedVersion = import.meta.env.VITE_APP_VERSION || '1.0.2';
+  const installedVersion = import.meta.env.VITE_APP_VERSION || '1.0.3';
   const installedBuild = Number(import.meta.env.VITE_APP_BUILD_NUMBER || '1') || 1;
-  const hostedApiBase = (
-    import.meta.env.VITE_API_BASE_URL ||
-    'https://ais-pre-qxrmvhugvtqxncdkhkbanp-914199532589.europe-west2.run.app'
-  ).replace(/\/$/, '');
+  const [liveUrlInput, setLiveUrlInput] = useState<string>(() => {
+    try {
+      return localStorage.getItem(LIVE_URL_STORAGE_KEY) || DEFAULT_LIVE_URL;
+    } catch {
+      return DEFAULT_LIVE_URL;
+    }
+  });
+  const [liveAutoEnabled, setLiveAutoEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(LIVE_AUTO_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [liveTestState, setLiveTestState] = useState<'idle' | 'testing' | 'ok' | 'unavailable'>('idle');
+  const [liveTestMessage, setLiveTestMessage] = useState<string>('');
+
+  const normalizeLiveUrl = (raw: string) => {
+    const trimmed = raw.trim().replace(/\/+$/, '');
+    if (!trimmed) return DEFAULT_LIVE_URL;
+    return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  };
+
+  const hostedApiBase = normalizeLiveUrl(liveUrlInput);
   const isLiveHostedMode =
     typeof window !== 'undefined' &&
     (window.location.origin === hostedApiBase || window.location.hostname.endsWith('.run.app'));
@@ -282,6 +309,90 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         releasePageUrl: repoReleasesUrl,
         errorMessage: 'Impossible de joindre le serveur de mises à jour. Vérifiez votre connexion Internet.',
       });
+    }
+  };
+
+  const verifyLiveEndpoint = async (candidateRaw: string): Promise<{ ok: boolean; url: string; version?: string }> => {
+    const cleanUrl = normalizeLiveUrl(candidateRaw);
+    setLiveUrlInput(cleanUrl);
+    try {
+      localStorage.setItem(LIVE_URL_STORAGE_KEY, cleanUrl);
+    } catch {
+      // ignore
+    }
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setLiveTestState('unavailable');
+      setLiveTestMessage('Connexion Internet requise pour vérifier le lien en direct.');
+      return { ok: false, url: cleanUrl };
+    }
+
+    setLiveTestState('testing');
+    setLiveTestMessage('');
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 5000);
+    try {
+      const res = await fetch(`${cleanUrl}/api/version?t=${Date.now()}`, {
+        cache: 'no-store',
+        signal: controller.signal,
+      });
+      const ct = res.headers.get('content-type') || '';
+      if (res.ok && ct.includes('application/json')) {
+        const data = await res.json();
+        if (data?.appName === 'VoxArt Pro') {
+          setLiveTestState('ok');
+          setLiveTestMessage(`Lien actif (v${data.version || installedVersion}) · Prêt pour les mises à jour en direct.`);
+          return { ok: true, url: cleanUrl, version: String(data.version || installedVersion) };
+        }
+      }
+      setLiveTestState('unavailable');
+      setLiveTestMessage(
+        `Ce lien répond ${res.status || 'une page restreinte'} et n'est pas encore accessible publiquement sans connexion Google. Déployez l'application en accès public (Cloud Run) puis réessayez. L'application locale reste active.`
+      );
+      return { ok: false, url: cleanUrl };
+    } catch {
+      setLiveTestState('unavailable');
+      setLiveTestMessage(
+        'Impossible de joindre ce lien pour le moment (hors ligne, bloqué ou non déployé). L’application locale reste entièrement fonctionnelle.'
+      );
+      return { ok: false, url: cleanUrl };
+    } finally {
+      window.clearTimeout(timer);
+    }
+  };
+
+  const handleOpenLiveUrl = async () => {
+    const check = await verifyLiveEndpoint(liveUrlInput);
+    if (check.ok) {
+      window.location.href = check.url;
+    }
+  };
+
+  const handleToggleLiveAuto = async () => {
+    if (liveAutoEnabled) {
+      setLiveAutoEnabled(false);
+      try {
+        localStorage.setItem(LIVE_AUTO_STORAGE_KEY, 'false');
+      } catch {
+        // ignore
+      }
+      return;
+    }
+    const check = await verifyLiveEndpoint(liveUrlInput);
+    if (check.ok) {
+      setLiveAutoEnabled(true);
+      try {
+        localStorage.setItem(LIVE_AUTO_STORAGE_KEY, 'true');
+      } catch {
+        // ignore
+      }
+    } else {
+      setLiveAutoEnabled(false);
+      try {
+        localStorage.setItem(LIVE_AUTO_STORAGE_KEY, 'false');
+      } catch {
+        // ignore
+      }
     }
   };
 
@@ -741,6 +852,78 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 >
                   Ouvrir GitHub
                 </a>
+              </div>
+            )}
+          </div>
+
+          {/* Sous-carte : Mode mise à jour en direct sur lien publié */}
+          <div className="rounded-2xl bg-[#14111C] border border-white/10 p-4 space-y-3.5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1 min-w-0">
+                <div className="flex items-center space-x-2">
+                  <Globe className="w-4 h-4 text-[#D4AF37] flex-shrink-0" />
+                  <p className="text-sm font-semibold text-white">Mode mise à jour en direct (Lien publié)</p>
+                </div>
+                <p className="text-xs text-slate-400 leading-relaxed">
+                  Connecte l&apos;application à votre serveur publié public afin d&apos;appliquer vos publications sans réinstaller d&apos;APK. En cas d&apos;erreur ou hors ligne, le studio local reste ouvert.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="url"
+                value={liveUrlInput}
+                onChange={e => {
+                  setLiveUrlInput(e.target.value);
+                  setLiveTestState('idle');
+                  setLiveTestMessage('');
+                }}
+                placeholder={DEFAULT_LIVE_URL}
+                className="flex-1 min-h-[42px] bg-black/40 border border-white/15 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-[#D4AF37]"
+              />
+              <button
+                type="button"
+                onClick={handleOpenLiveUrl}
+                disabled={liveTestState === 'testing'}
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-white/10 border border-[#D4AF37]/40 hover:bg-[#D4AF37]/20 text-[#D4AF37] text-xs font-bold flex items-center justify-center space-x-1.5 transition whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${liveTestState === 'testing' ? 'animate-spin' : ''}`} />
+                <span>{liveTestState === 'testing' ? 'Vérification...' : 'Tester & ouvrir en direct'}</span>
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 pt-1">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-slate-200">Basculer automatiquement au démarrage</p>
+                <p className="text-[11px] text-slate-400">
+                  S&apos;active uniquement si le lien ci-dessus répond publiquement (200 OK).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleToggleLiveAuto}
+                role="switch"
+                aria-checked={liveAutoEnabled}
+                className={`min-h-[38px] px-3.5 py-1.5 rounded-xl border text-xs font-bold transition whitespace-nowrap shrink-0 cursor-pointer ${
+                  liveAutoEnabled
+                    ? 'bg-[#D4AF37] text-[#0B0A0F] border-[#D4AF37]'
+                    : 'bg-white/5 text-slate-300 border-white/15 hover:bg-white/10'
+                }`}
+              >
+                {liveAutoEnabled ? 'Activé (ON)' : 'Désactivé (OFF)'}
+              </button>
+            </div>
+
+            {liveTestState !== 'idle' && liveTestMessage && (
+              <div
+                className={`rounded-xl p-3 text-xs border ${
+                  liveTestState === 'ok'
+                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                    : 'bg-amber-500/10 border-amber-500/30 text-amber-200'
+                }`}
+              >
+                {liveTestMessage}
               </div>
             )}
           </div>

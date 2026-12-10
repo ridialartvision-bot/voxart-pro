@@ -18,6 +18,9 @@ import {
   AppSettings,
   DEFAULT_APP_SETTINGS,
   APP_SETTINGS_KEY,
+  LIVE_URL_STORAGE_KEY,
+  LIVE_AUTO_STORAGE_KEY,
+  DEFAULT_LIVE_URL,
 } from './SettingsAboutPages';
 import {
   DraftProject,
@@ -533,6 +536,45 @@ export default function App() {
   useEffect(() => {
     pushHistoryRef.current = pushHistory;
   }, [pushHistory]);
+
+  // Safe Live Update mode on Capacitor native: only switch if user enabled it AND server answers 200 OK
+  useEffect(() => {
+    const isCapacitorNative =
+      window.location.protocol === 'capacitor:' ||
+      (window.location.hostname === 'localhost' && window.location.port === '');
+    if (!isCapacitorNative) return;
+    let enabled = false;
+    let targetUrl = DEFAULT_LIVE_URL;
+    try {
+      enabled = localStorage.getItem(LIVE_AUTO_STORAGE_KEY) === 'true';
+      targetUrl = (localStorage.getItem(LIVE_URL_STORAGE_KEY) || DEFAULT_LIVE_URL).replace(/\/+$/, '');
+    } catch {
+      return;
+    }
+    if (!enabled || !targetUrl || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 3500);
+    fetch(`${targetUrl}/api/version?t=${Date.now()}`, { cache: 'no-store', signal: controller.signal })
+      .then(async res => {
+        const ct = res.headers.get('content-type') || '';
+        if (!res.ok || !ct.includes('application/json')) return;
+        const data = await res.json();
+        if (data?.appName === 'VoxArt Pro') {
+          window.location.replace(targetUrl);
+        }
+      })
+      .catch(() => {
+        // Stay safely in local studio if offline or unreachable
+      })
+      .finally(() => {
+        window.clearTimeout(timer);
+      });
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, []);
 
   const handleUndo = () => {
     if (past.length === 0) return;
@@ -3572,9 +3614,13 @@ export default function App() {
       const isCapacitorNative =
         window.location.protocol === 'capacitor:' ||
         (window.location.hostname === 'localhost' && window.location.port === '');
-      const apiBase = isCapacitorNative
-        ? (import.meta.env.VITE_API_BASE_URL || 'https://ais-pre-qxrmvhugvtqxncdkhkbanp-914199532589.europe-west2.run.app').replace(/\/$/, '')
-        : '';
+      let storedLiveBase = DEFAULT_LIVE_URL;
+      try {
+        storedLiveBase = (localStorage.getItem(LIVE_URL_STORAGE_KEY) || DEFAULT_LIVE_URL).replace(/\/+$/, '');
+      } catch {
+        // ignore
+      }
+      const apiBase = isCapacitorNative ? storedLiveBase : '';
       const res = await fetch(`${apiBase}/api/ai/generate-script`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
